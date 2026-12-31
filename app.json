@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "vectora-app",
+    "name": "Vectora",
     "slug": "vectora-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "vectoraapp",
     "userInterfaceStyle": "automatic",
-    "package": "br.com.graa.vectora",
     "ios": {
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "br.com.graa.vectora",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
