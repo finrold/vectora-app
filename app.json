@@ -7,6 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "vectoraapp",
     "userInterfaceStyle": "automatic",
+    "package": "br.com.graa.vectora",
     "ios": {
       "icon": "./assets/expo.icon"
     },
@@ -18,6 +19,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
+      
     },
     "web": {
       "output": "server",
