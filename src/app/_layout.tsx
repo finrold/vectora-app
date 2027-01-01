@@ -18,15 +18,33 @@ export default function RootLayout() {
 
   useEffect(() => init(), [init]);
 
+  const baseTheme = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
+  const navigationTheme = {
+    ...baseTheme,
+    colors: {
+      ...baseTheme.colors,
+      background: Colors[theme].background,
+      card: Colors[theme].background,
+      text: Colors[theme].text,
+      border: Colors[theme].backgroundSelected,
+    },
+  };
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={navigationTheme}>
       <AnimatedSplashOverlay />
       {status === 'loading' ? (
         <View style={[styles.loading, { backgroundColor: Colors[theme].background }]}>
           <ActivityIndicator />
         </View>
       ) : (
-        <Stack screenOptions={{ headerShown: false }}>
+        // key remonta a pilha ao logar/deslogar; a rota protegida cai em index, que redireciona.
+        <Stack
+          key={session ? 'in' : 'out'}
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: Colors[theme].background },
+          }}>
           <Stack.Screen name="index" />
           <Stack.Protected guard={!!session}>
             <Stack.Screen name="(tabs)" />

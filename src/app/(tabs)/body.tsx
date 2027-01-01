@@ -13,9 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TextField } from '@/components/form-field';
 import { OptionGroup, type Option } from '@/components/option-group';
+import { STATUS_COLORS } from '@/constants/status-colors';
 import { Spacing } from '@/constants/theme';
 import {
     emptyMeasurementForm,
+    isoToBrDate,
     validateMeasurementForm,
     validateProfileForm,
     type MeasurementFormInput,
@@ -24,6 +26,7 @@ import {
     type ProfilePayload,
 } from '@/domain/body-forms';
 import { bmi, bmr, movingAverage7d, suggestedProteinG, type Goal, type Sex } from '@/domain/metrics';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import {
     fetchMeasurements,
@@ -67,6 +70,8 @@ const SOURCE_OPTIONS: Option<MeasurementSource>[] = [
 ];
 
 const LOAD_ERROR_TEXT = 'Não foi possível carregar seus dados.';
+const PROFILE_LOAD_ERROR_TEXT = 'Não foi possível carregar o perfil.';
+const HISTORY_LOAD_ERROR_TEXT = 'Não foi possível carregar o histórico.';
 const SUMMARY_HINT_TEXT =
   'Informe altura, sexo e data de nascimento no perfil e registre uma medição para ver os cálculos.';
 
@@ -102,17 +107,12 @@ function profileToForm(profile: ProfilePayload | null): ProfileFormInput {
   return {
     displayName: profile.display_name,
     sex: profile.sex,
-    birthDate: profile.birth_date ?? '',
+    birthDate: profile.birth_date ? isoToBrDate(profile.birth_date) : '',
     heightCm: numberToText(profile.height_cm),
     goal: profile.goal,
     dailyKcalTarget: numberToText(profile.daily_kcal_target),
     dailyProteinTargetG: numberToText(profile.daily_protein_target_g),
   };
-}
-
-function formatIsoDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-');
-  return `${day}/${month}/${year}`;
 }
 
 function formatDecimal(value: number, digits: number): string {
@@ -130,15 +130,22 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+// Cor de erro ou sucesso pelo tema ativo, com contraste mínimo de 4,5:1 contra o fundo da seção.
+function StatusText({ tone, children }: { tone: 'success' | 'error'; children: ReactNode }) {
+  const scheme = useColorScheme();
+  const palette = STATUS_COLORS[scheme === 'dark' ? 'dark' : 'light'];
+  return (
+    <Text style={[styles.statusText, { color: tone === 'error' ? palette.error : palette.success }]}>
+      {children}
+    </Text>
+  );
+}
+
 function MessageText({ message }: { message: Message | null }) {
   if (!message) {
     return null;
   }
-  return (
-    <Text style={message.tone === 'error' ? styles.errorText : styles.successText}>
-      {message.text}
-    </Text>
-  );
+  return <StatusText tone={message.tone}>{message.text}</StatusText>;
 }
 
 export default function BodyScreen() {
@@ -315,7 +322,7 @@ export default function BodyScreen() {
 
           {hasLoadError && userId && (
             <View style={[styles.section, { backgroundColor: colors.backgroundElement }]}>
-              <Text style={styles.errorText}>{LOAD_ERROR_TEXT}</Text>
+              <StatusText tone="error">{LOAD_ERROR_TEXT}</StatusText>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => retryLoad(userId)}
@@ -332,7 +339,7 @@ export default function BodyScreen() {
 
           <Section title="Resumo">
             {isLoading ? (
-              <ActivityIndicator />
+              <ActivityIndicator color={colors.text} />
             ) : (
               <>
                 <View style={styles.row}>
@@ -342,9 +349,16 @@ export default function BodyScreen() {
                   </Text>
                 </View>
                 <View style={styles.row}>
-                  <Text style={[styles.label, { color: colors.textSecondary }]}>TMB</Text>
+                  <View style={styles.labelGroup}>
+                    <Text style={[styles.label, { color: colors.textSecondary }]}>
+                      Taxa Metabólica Basal (TMB)
+                    </Text>
+                    <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                      kcal gastas em repouso/dia
+                    </Text>
+                  </View>
                   <Text style={[styles.value, { color: colors.text }]}>
-                    {bmrValue === null ? '—' : `${Math.round(bmrValue)} kcal`}
+                    {bmrValue === null ? '—' : `${Math.round(bmrValue)} kcal/dia`}
                   </Text>
                 </View>
                 <View style={styles.row}>
@@ -378,8 +392,12 @@ export default function BodyScreen() {
           </Section>
 
           <Section title="Perfil">
-            {profileStatus !== 'ready' ? (
-              profileStatus === 'loading' ? <ActivityIndicator /> : null
+            {profileStatus === 'loading' ? (
+              <ActivityIndicator color={colors.text} />
+            ) : profileStatus === 'error' ? (
+              <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                {PROFILE_LOAD_ERROR_TEXT}
+              </Text>
             ) : (
               <>
                 <TextField
@@ -399,11 +417,11 @@ export default function BodyScreen() {
                   disabled={savingProfile}
                 />
                 <TextField
-                  label="Data de nascimento (AAAA-MM-DD)"
+                  label="Data de nascimento (DD-MM-AAAA)"
                   value={profileForm.birthDate}
                   onChangeText={(text) => setProfileField('birthDate', text)}
                   error={profileErrors.birthDate}
-                  placeholder="1990-05-31"
+                  placeholder="31-05-1990"
                   autoCapitalize="none"
                   autoCorrect={false}
                   editable={!savingProfile}
@@ -463,11 +481,11 @@ export default function BodyScreen() {
 
           <Section title="Nova medição">
             <TextField
-              label="Data (AAAA-MM-DD)"
+              label="Data (DD-MM-AAAA)"
               value={measurementForm.measuredAt}
               onChangeText={(text) => setMeasurementField('measuredAt', text)}
               error={measurementErrors.measuredAt}
-              placeholder={today}
+              placeholder={isoToBrDate(today)}
               autoCapitalize="none"
               autoCorrect={false}
               editable={!savingMeasurement}
@@ -513,7 +531,8 @@ export default function BodyScreen() {
               editable={!savingMeasurement}
             />
             <TextField
-              label="TMB (kcal)"
+              label="Taxa Metabólica Basal (TMB) (kcal/dia)"
+              hint="kcal gastas em repouso/dia"
               value={measurementForm.bmrKcal}
               onChangeText={(text) => setMeasurementField('bmrKcal', text)}
               error={measurementErrors.bmrKcal}
@@ -556,8 +575,12 @@ export default function BodyScreen() {
 
           <Section title="Histórico">
             {historyStatus === 'loading' ? (
-              <ActivityIndicator />
-            ) : historyStatus === 'error' ? null : measurements.length === 0 ? (
+              <ActivityIndicator color={colors.text} />
+            ) : historyStatus === 'error' ? (
+              <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                {HISTORY_LOAD_ERROR_TEXT}
+              </Text>
+            ) : measurements.length === 0 ? (
               <Text style={[styles.hint, { color: colors.textSecondary }]}>
                 Nenhuma medição registrada
               </Text>
@@ -567,7 +590,7 @@ export default function BodyScreen() {
                 return (
                   <View key={row.id} style={[styles.historyItem, { borderColor: colors.backgroundSelected }]}>
                     <Text style={[styles.historyDate, { color: colors.text }]}>
-                      {formatIsoDate(row.measured_at)}
+                      {isoToBrDate(row.measured_at)}
                     </Text>
                     <Text style={[styles.hint, { color: colors.textSecondary }]}>
                       Peso {formatDecimal(row.weight_kg, 1)} kg
@@ -640,13 +663,12 @@ const styles = StyleSheet.create({
   hint: {
     fontSize: 14,
   },
-  errorText: {
-    color: '#C62828',
+  statusText: {
     fontSize: 15,
   },
-  successText: {
-    color: '#2E7D32',
-    fontSize: 15,
+  labelGroup: {
+    flexShrink: 1,
+    gap: Spacing.half,
   },
   button: {
     borderRadius: Spacing.two,

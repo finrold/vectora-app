@@ -148,3 +148,12 @@ create policy "running_self" on public.running_logs for all using (auth.uid() = 
 create policy "foods_read" on public.foods for select using (owner_id is null or owner_id = auth.uid());
 create policy "foods_write_self" on public.foods for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy "meals_self" on public.meal_logs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO authenticated;

@@ -4,6 +4,7 @@
 import type { MeasurementPayload, ProfilePayload } from '@/domain/body-forms';
 
 import { supabase } from './supabase';
+import { throwSupabaseError } from './supabase-error';
 
 export type ProfileRow = ProfilePayload & { id: string; created_at: string };
 
@@ -21,7 +22,7 @@ export async function fetchProfile(userId: string): Promise<ProfilePayload | nul
     .maybeSingle<ProfileRow>();
 
   if (error) {
-    throw error;
+    throwSupabaseError('profiles.select', error);
   }
   if (!data) {
     return null;
@@ -40,7 +41,7 @@ export async function fetchProfile(userId: string): Promise<ProfilePayload | nul
 export async function upsertProfile(userId: string, payload: ProfilePayload): Promise<void> {
   const { error } = await supabase.from('profiles').upsert({ id: userId, ...payload });
   if (error) {
-    throw error;
+    throwSupabaseError('profiles.upsert', error);
   }
 }
 
@@ -54,7 +55,7 @@ export async function fetchMeasurements(userId: string): Promise<BodyMeasurement
     .order('created_at', { ascending: false });
 
   if (error) {
-    throw error;
+    throwSupabaseError('body_measurements.select', error);
   }
   return (data ?? []) as BodyMeasurementRow[];
 }
@@ -62,6 +63,6 @@ export async function fetchMeasurements(userId: string): Promise<BodyMeasurement
 export async function insertMeasurement(userId: string, payload: MeasurementPayload): Promise<void> {
   const { error } = await supabase.from('body_measurements').insert({ ...payload, user_id: userId });
   if (error) {
-    throw error;
+    throwSupabaseError('body_measurements.insert', error);
   }
 }

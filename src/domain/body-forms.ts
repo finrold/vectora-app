@@ -119,9 +119,40 @@ export function isValidIsoDate(value: string): boolean {
   );
 }
 
+const BR_DATE_PATTERN = /^\d{2}-\d{2}-\d{4}$/;
+
+/**
+ * Converte dd-mm-aaaa em AAAA-MM-DD. Remove espaços das pontas.
+ * Devolve null se o formato não bate ou se a data não existe no calendário.
+ */
+export function brDateToIso(text: string): string | null {
+  const trimmed = text.trim();
+  if (!BR_DATE_PATTERN.test(trimmed)) {
+    return null;
+  }
+  const day = trimmed.slice(0, 2);
+  const month = trimmed.slice(3, 5);
+  const year = trimmed.slice(6, 10);
+  const iso = `${year}-${month}-${day}`;
+  return isValidIsoDate(iso) ? iso : null;
+}
+
+/**
+ * Converte AAAA-MM-DD em dd-mm-aaaa. Texto que não é data ISO válida volta sem alteração.
+ */
+export function isoToBrDate(iso: string): string {
+  if (!isValidIsoDate(iso)) {
+    return iso;
+  }
+  const year = iso.slice(0, 4);
+  const month = iso.slice(5, 7);
+  const day = iso.slice(8, 10);
+  return `${day}-${month}-${year}`;
+}
+
 export function emptyMeasurementForm(today: string): MeasurementFormInput {
   return {
-    measuredAt: today,
+    measuredAt: isoToBrDate(today),
     weightKg: '',
     waistCm: '',
     bodyFatPct: '',
@@ -154,8 +185,9 @@ export function validateProfileForm(
 
   let birthDate: string | null = null;
   if (!isBlank(input.birthDate)) {
-    if (isValidIsoDate(input.birthDate) && input.birthDate <= today) {
-      birthDate = input.birthDate;
+    const isoBirth = brDateToIso(input.birthDate);
+    if (isoBirth !== null && isoBirth <= today) {
+      birthDate = isoBirth;
     } else {
       errors.birthDate = INVALID_MESSAGE;
     }
@@ -209,10 +241,16 @@ export function validateMeasurementForm(
 ): ValidationResult<MeasurementPayload, keyof MeasurementFormInput> {
   const errors: Partial<Record<keyof MeasurementFormInput, string>> = {};
 
+  let measuredAt: string | null = null;
   if (isBlank(input.measuredAt)) {
     errors.measuredAt = REQUIRED_MESSAGE;
-  } else if (!isValidIsoDate(input.measuredAt) || input.measuredAt > today) {
-    errors.measuredAt = INVALID_MESSAGE;
+  } else {
+    const isoMeasured = brDateToIso(input.measuredAt);
+    if (isoMeasured === null || isoMeasured > today) {
+      errors.measuredAt = INVALID_MESSAGE;
+    } else {
+      measuredAt = isoMeasured;
+    }
   }
 
   let weight: number | null = null;
@@ -257,14 +295,14 @@ export function validateMeasurementForm(
 
   const notes = input.notes.trim();
 
-  if (Object.keys(errors).length > 0 || weight === null) {
+  if (Object.keys(errors).length > 0 || weight === null || measuredAt === null) {
     return { ok: false, errors };
   }
 
   return {
     ok: true,
     value: {
-      measured_at: input.measuredAt,
+      measured_at: measuredAt,
       weight_kg: weight,
       waist_cm: asNumberOrNull(waist),
       body_fat_pct: asNumberOrNull(bodyFat),

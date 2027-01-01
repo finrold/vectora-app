@@ -1,8 +1,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-
 import {
+    brDateToIso,
     emptyMeasurementForm,
+    isoToBrDate,
     isValidIsoDate,
     parseDecimal,
     validateMeasurementForm,
@@ -18,6 +19,12 @@ const RUNS = { numRuns: 100 };
 const realIsoDate = fc
   .date({ min: new Date('1900-01-01T00:00:00Z'), max: new Date('2100-12-31T00:00:00Z'), noInvalidDate: true })
   .map((d) => d.toISOString().slice(0, 10));
+
+// Mesma data, formatada como dd-mm-aaaa (o que o usuário digita nos formulários).
+const realBrDate = realIsoDate.map((iso) => {
+  const [year, month, day] = iso.split('-');
+  return `${day}-${month}-${year}`;
+});
 
 // Texto que nunca é número para parseDecimal.
 const invalidDecimalToken = fc.constantFrom('abc', '1.2.3', '12a', '-', '.', ',', '--5');
@@ -46,7 +53,7 @@ function referenceParse(text: string): number | null {
   return Number(text.trim().replace(',', '.'));
 }
 
-// Referência de data real: o round-trip de Date deve devolver o mesmo texto.
+// Referência de data ISO real: o round-trip de Date deve devolver o mesmo texto.
 function referenceIsValidDate(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     return false;
@@ -55,13 +62,28 @@ function referenceIsValidDate(text: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
 }
 
+// Referência de dd-mm-aaaa: devolve a data ISO equivalente, ou null se o formato ou a data não existem.
+function referenceBrToIso(text: string): string | null {
+  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(text.trim());
+  if (!match) {
+    return null;
+  }
+  const iso = `${match[3]}-${match[2]}-${match[1]}`;
+  return referenceIsValidDate(iso) ? iso : null;
+}
+
+function referenceIsoToBr(iso: string): string {
+  const [year, month, day] = iso.split('-');
+  return `${day}-${month}-${year}`;
+}
+
 const sexArb = fc.constantFrom<Sex | null>('M', 'F', null);
 const goalArb = fc.constantFrom<Goal>('recomposicao', 'cutting', 'bulking');
 
 const profileDateText = fc.oneof(
   fc.constant(''),
-  realIsoDate,
-  fc.constantFrom('2026-02-31', '2026-13-01', '2024-02-29', '2025-02-29', 'abc', '2021/01/01'),
+  realBrDate,
+  fc.constantFrom('31-02-2026', '13-01-2026', '2024-02-29', '1/1/2000', 'abc', '2021/01/01'),
 );
 
 const profileIntegerText = fc.oneof(
@@ -82,7 +104,7 @@ const profileInputArb: fc.Arbitrary<ProfileFormInput> = fc.record({
 });
 
 const measurementInputArb: fc.Arbitrary<MeasurementFormInput> = fc.record({
-  measuredAt: fc.oneof(fc.constant(''), realIsoDate, fc.constantFrom('2026-02-31', 'x')),
+  measuredAt: fc.oneof(fc.constant(''), realBrDate, fc.constantFrom('31-02-2026', '2026-06-01', 'x')),
   weightKg: fc.oneof(blankText, decimalText(0, 450), invalidDecimalToken),
   waistCm: fc.oneof(blankText, decimalText(0, 300), invalidDecimalToken),
   bodyFatPct: fc.oneof(blankText, decimalText(0, 90), invalidDecimalToken),
@@ -104,18 +126,16 @@ describe('validateProfileForm', () => {
       fc.property(profileInputArb, realIsoDate, (input, today) => {
         const expectedErrors: string[] = [];
         if (input.displayName.trim() === '') expectedErrors.push('displayName');
-
         const height = input.heightCm.trim() === '' ? null : referenceParse(input.heightCm);
         if (input.heightCm.trim() !== '' && (height === null || height < 100 || height > 250)) {
           expectedErrors.push('heightCm');
         }
-
         if (input.birthDate.trim() !== '') {
-          if (!referenceIsValidDate(input.birthDate) || input.birthDate > today) {
+          const birthIso = referenceBrToIso(input.birthDate);
+          if (birthIso === null || birthIso > today) {
             expectedErrors.push('birthDate');
           }
         }
-
         for (const field of ['dailyKcalTarget', 'dailyProteinTargetG'] as const) {
           const text = input[field];
           if (text.trim() === '') continue;
@@ -173,11 +193,13 @@ describe('validateMeasurementForm', () => {
     fc.assert(
       fc.property(measurementInputArb, realIsoDate, (input, today) => {
         const expectedErrors: string[] = [];
-
         if (input.measuredAt.trim() === '') {
           expectedErrors.push('measuredAt');
-        } else if (!referenceIsValidDate(input.measuredAt) || input.measuredAt > today) {
-          expectedErrors.push('measuredAt');
+        } else {
+          const measuredIso = referenceBrToIso(input.measuredAt);
+          if (measuredIso === null || measuredIso > today) {
+            expectedErrors.push('measuredAt');
+          }
         }
 
         const weight = referenceParse(input.weightKg);
@@ -237,7 +259,7 @@ describe('campos opcionais e decimais', () => {
       fc.oneof({ arbitrary: blankText, weight: 1 }, { arbitrary: decimalText(min, max), weight: 3 });
 
     const validMeasurementArb = fc.record({
-      measuredAt: realIsoDate,
+      measuredAt: realBrDate,
       weightKg: decimalText(20, 400),
       waistCm: optionalMeasurementText(30, 250),
       bodyFatPct: optionalMeasurementText(1, 80),
@@ -254,8 +276,11 @@ describe('campos opcionais e decimais', () => {
         const result = validateMeasurementForm(input, '2100-12-31');
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-
         const payload = result.value;
+
+        // measured_at vai para o banco em AAAA-MM-DD.
+        expect(payload.measured_at).toBe(referenceBrToIso(input.measuredAt));
+
         const optionalNumeric: [string, keyof typeof payload, string][] = [
           ['waistCm', 'waist_cm', input.waistCm],
           ['bodyFatPct', 'body_fat_pct', input.bodyFatPct],
@@ -311,11 +336,11 @@ describe('campos opcionais e decimais', () => {
     );
   });
 
-  it('emptyMeasurementForm começa com a data de hoje, fonte balança e campos vazios', () => {
+  it('emptyMeasurementForm começa com a data de hoje em dd-mm-aaaa, fonte balança e campos vazios', () => {
     fc.assert(
       fc.property(realIsoDate, (today) => {
         expect(emptyMeasurementForm(today)).toEqual({
-          measuredAt: today,
+          measuredAt: referenceIsoToBr(today),
           weightKg: '',
           waistCm: '',
           bodyFatPct: '',
@@ -328,6 +353,58 @@ describe('campos opcionais e decimais', () => {
       }),
       RUNS,
     );
+  });
+});
+
+describe('datas no formato dd-mm-aaaa', () => {
+  // Feature: body-black-screen-fix, Property 3: Round trip entre data ISO e data BR
+  it('isoToBrDate e brDateToIso são inversos para datas reais', () => {
+    fc.assert(
+      fc.property(realIsoDate, (iso) => {
+        const br = isoToBrDate(iso);
+        expect(br).toMatch(/^\d{2}-\d{2}-\d{4}$/);
+        expect(brDateToIso(br)).toBe(iso);
+      }),
+      RUNS,
+    );
+  });
+
+  // Feature: body-black-screen-fix, Property 3: Round trip entre data ISO e data BR
+  it('para todo texto aceito por brDateToIso, isoToBrDate devolve o texto sem espaços nas pontas', () => {
+    fc.assert(
+      fc.property(fc.oneof(realBrDate, fc.string()), (text) => {
+        const iso = brDateToIso(text);
+        if (iso !== null) {
+          expect(isoToBrDate(iso)).toBe(text.trim());
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  // Feature: body-black-screen-fix, Property 4: Validação de datas no formato dd-mm-aaaa
+  it('brDateToIso aceita se, e somente se, o texto é dd-mm-aaaa e a data existe', () => {
+    const dayMonthYear = fc
+      .tuple(fc.integer({ min: 0, max: 99 }), fc.integer({ min: 0, max: 99 }), fc.integer({ min: 0, max: 9999 }))
+      .map(
+        ([d, m, y]) =>
+          `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${String(y).padStart(4, '0')}`,
+      );
+    fc.assert(
+      fc.property(fc.oneof(realBrDate, dayMonthYear, fc.string(), realIsoDate), (text) => {
+        expect(brDateToIso(text) !== null).toBe(referenceBrToIso(text) !== null);
+        expect(brDateToIso(text)).toBe(referenceBrToIso(text));
+      }),
+      RUNS,
+    );
+  });
+
+  it('casos de referência: 31-12-2025 e 31-05-1990 são aceitos, 31-02-2026 e 2026-02-01 não', () => {
+    expect(brDateToIso('31-12-2025')).toBe('2025-12-31');
+    expect(brDateToIso('31-05-1990')).toBe('1990-05-31');
+    expect(brDateToIso('31-02-2026')).toBeNull();
+    expect(brDateToIso('2026-02-01')).toBeNull();
+    expect(brDateToIso('1/1/2000')).toBeNull();
   });
 });
 

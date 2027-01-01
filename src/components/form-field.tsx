@@ -1,21 +1,25 @@
-import { StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { StyleSheet, Text, TextInput, type TextInputProps, useColorScheme, View } from 'react-native';
 
+import { STATUS_COLORS } from '@/constants/status-colors';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-
-const ERROR_COLOR = '#C62828';
 
 type TextFieldProps = TextInputProps & {
   label: string;
   error?: string;
+  // Texto de apoio abaixo do rótulo. Sem hint, a renderização é a mesma de antes.
+  hint?: string;
 };
 
-export function TextField({ label, error, style, ...inputProps }: TextFieldProps) {
+export function TextField({ label, error, hint, style, ...inputProps }: TextFieldProps) {
   const colors = useTheme();
+  const scheme = useColorScheme();
+  const errorColor = STATUS_COLORS[scheme === 'dark' ? 'dark' : 'light'].error;
 
   return (
     <View style={styles.field}>
       <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>
+      {hint ? <Text style={[styles.hint, { color: colors.textSecondary }]}>{hint}</Text> : null}
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={colors.textSecondary}
@@ -26,7 +30,7 @@ export function TextField({ label, error, style, ...inputProps }: TextFieldProps
           style,
         ]}
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: errorColor }]}>{error}</Text> : null}
     </View>
   );
 }
@@ -38,6 +42,9 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
   },
+  hint: {
+    fontSize: 13,
+  },
   input: {
     borderRadius: Spacing.two,
     paddingHorizontal: Spacing.three,
@@ -45,7 +52,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   error: {
-    color: ERROR_COLOR,
     fontSize: 13,
   },
 });
