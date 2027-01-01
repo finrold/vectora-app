@@ -157,3 +157,45 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO authenticated;
+
+-- Módulo de treino (spec 02-workouts)
+-- Uma Sessão em Andamento por usuário
+create unique index if not exists workout_sessions_one_open_per_user
+  on public.workout_sessions(user_id) where finished_at is null;
+
+-- Número de série único dentro de uma sessão e exercício
+create unique index if not exists workout_set_logs_unique_set
+  on public.workout_set_logs(session_id, exercise_id, set_number);
+
+-- Salva Template e Itens em uma operação. security invoker mantém a RLS ativa.
+create or replace function public.save_workout_template(
+  p_template_id uuid,
+  p_name text,
+  p_focus text,
+  p_items jsonb
+) returns uuid
+language plpgsql
+security invoker
+as $$
+declare
+  v_id uuid := coalesce(p_template_id, gen_random_uuid());
+begin
+  insert into public.workout_templates (id, user_id, name, focus)
+  values (v_id, auth.uid(), p_name, p_focus)
+  on conflict (id) do update set name = excluded.name, focus = excluded.focus;
+
+  delete from public.workout_template_items where template_id = v_id;
+
+  insert into public.workout_template_items
+    (template_id, exercise_id, position, target_sets, rep_min, rep_max, load_step_kg, rest_seconds)
+  select v_id, (i->>'exercise_id')::uuid, (i->>'position')::int, (i->>'target_sets')::int,
+         (i->>'rep_min')::int, (i->>'rep_max')::int, (i->>'load_step_kg')::numeric,
+         (i->>'rest_seconds')::int
+  from jsonb_array_elements(p_items) as i;
+
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.save_workout_template(uuid, text, text, jsonb) from public, anon;
+grant execute on function public.save_workout_template(uuid, text, text, jsonb) to authenticated;
