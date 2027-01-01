@@ -20,6 +20,7 @@ import {
     displayDateFromInstant,
     focusLabel,
 } from './workout-ui';
+import { PresetModal } from './preset-modal';
 
 type Props = {
   onNew: () => void;
@@ -39,6 +40,7 @@ export function TemplateList({ onNew, onEdit, onOpenSession, onOpenHistory }: Pr
   const [startError, setStartError] = useState<string | null>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
+  const [presetsOpen, setPresetsOpen] = useState(false);
 
   // setState só nos callbacks da promise. Trocar reloadKey recarrega os dados.
   useEffect(() => {
@@ -85,6 +87,12 @@ export function TemplateList({ onNew, onEdit, onOpenSession, onOpenHistory }: Pr
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.actions}>
         <ActionButton label="Nova ficha" onPress={onNew} />
+        <ActionButton
+          label="Modelos prontos"
+          tone="secondary"
+          disabled={status !== 'ready'}
+          onPress={() => setPresetsOpen(true)}
+        />
         <ActionButton label="Histórico" tone="secondary" onPress={onOpenHistory} />
       </View>
 
@@ -131,6 +139,17 @@ export function TemplateList({ onNew, onEdit, onOpenSession, onOpenHistory }: Pr
         : null}
 
       {startError ? <StatusText tone="error">{startError}</StatusText> : null}
+      <PresetModal
+        visible={presetsOpen}
+        existingTemplateNames={templates.map((template) => template.name)}
+        onClose={(changed) => {
+          setPresetsOpen(false);
+          if (changed) {
+            setStatus('loading');
+            setReloadKey((key) => key + 1);
+          }
+        }}
+      />
     </ScrollView>
   );
 }
